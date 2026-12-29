@@ -4,7 +4,9 @@ use wm_platform::{LengthValue, Rect};
 
 use crate::{
   commands::container::resize_tiling_container,
-  models::{NonTilingWindow, TilingWindow, WindowContainer},
+  models::{
+    NonTilingWindow, TilingContainer, TilingWindow, WindowContainer,
+  },
   traits::{
     CommonGetters, PositionGetters, TilingSizeGetters, WindowGetters,
   },
@@ -57,6 +59,23 @@ fn set_tiling_window_size(
   Ok(())
 }
 
+/// The available span belongs to the resized container's sibling group,
+/// which can be one or more levels above the focused window.
+pub(super) fn tiling_parent_length(
+  container: &TilingContainer,
+  parent_rect: &Rect,
+  is_width_resize: bool,
+) -> anyhow::Result<i32> {
+  let (horizontal_gap, vertical_gap) = container.inner_gaps()?;
+  let gap_count = i32::try_from(container.tiling_siblings().count())?;
+
+  Ok(if is_width_resize {
+    parent_rect.width() - horizontal_gap * gap_count
+  } else {
+    parent_rect.height() - vertical_gap * gap_count
+  })
+}
+
 /// Updates either the width or height of a tiling window.
 fn set_tiling_window_length(
   window: &TilingWindow,
@@ -70,17 +89,11 @@ fn set_tiling_window_length(
 
   if let Some(container_to_resize) = container_to_resize {
     let parent = container_to_resize.parent().context("No parent.")?;
-    let (horizontal_gap, vertical_gap) =
-      container_to_resize.inner_gaps()?;
-
-    #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
-    let parent_length = if is_width_resize {
-      parent.to_rect()?.width()
-        - horizontal_gap * window.tiling_siblings().count() as i32
-    } else {
-      parent.to_rect()?.height()
-        - vertical_gap * window.tiling_siblings().count() as i32
-    };
+    let parent_length = tiling_parent_length(
+      &container_to_resize,
+      &parent.to_rect()?,
+      is_width_resize,
+    )?;
 
     // Convert the target length to a tiling size.
     let tiling_size = target_length.to_percentage(parent_length);
